@@ -1,0 +1,241 @@
+{
+  "seed": 42,
+  "now": "2026-11-01T12:00:00+00:00",
+  "senders": [
+    {
+      "key": "shopnews",
+      "address": "news@shop-weekly.example",
+      "domain": "shop-weekly.example",
+      "kind": "newsletter",
+      "folder": "INBOX",
+      "count": 40,
+      "seen": 1,
+      "with_big_attachment": 2,
+      "unsubscribe": "both",
+      "one_click": true,
+      "dkim": "aligned",
+      "unsubscribe_offered": true
+    },
+    {
+      "key": "technews",
+      "address": "digest@techdigest.example",
+      "domain": "techdigest.example",
+      "kind": "newsletter",
+      "folder": "INBOX",
+      "count": 30,
+      "seen": 17,
+      "with_big_attachment": 0,
+      "unsubscribe": "https",
+      "one_click": true,
+      "dkim": "aligned",
+      "unsubscribe_offered": true
+    },
+    {
+      "key": "travel",
+      "address": "deals@flycheap.example",
+      "domain": "flycheap.example",
+      "kind": "newsletter",
+      "folder": "INBOX",
+      "count": 35,
+      "seen": 0,
+      "with_big_attachment": 0,
+      "unsubscribe": "https",
+      "one_click": false,
+      "dkim": "aligned",
+      "unsubscribe_offered": true
+    },
+    {
+      "key": "charity",
+      "address": "hello@savetheforests.example",
+      "domain": "savetheforests.example",
+      "kind": "newsletter",
+      "folder": "INBOX",
+      "count": 12,
+      "seen": 2,
+      "with_big_attachment": 0,
+      "unsubscribe": "mailto",
+      "one_click": false,
+      "dkim": "aligned",
+      "unsubscribe_offered": true
+    },
+    {
+      "key": "esp",
+      "address": "bakery@local-bakery.example",
+      "domain": "local-bakery.example",
+      "kind": "newsletter",
+      "folder": "INBOX",
+      "count": 15,
+      "seen": 4,
+      "with_big_attachment": 0,
+      "unsubscribe": "both",
+      "one_click": true,
+      "dkim": "unaligned",
+      "unsubscribe_offered": false
+    },
+    {
+      "key": "pl",
+      "address": "sklep@sklep-lodz.example",
+      "domain": "sklep-lodz.example",
+      "kind": "newsletter",
+      "folder": "INBOX",
+      "count": 18,
+      "seen": 4,
+      "with_big_attachment": 0,
+      "unsubscribe": "https",
+      "one_click": true,
+      "dkim": "aligned",
+      "unsubscribe_offered": true
+    },
+    {
+      "key": "spam1",
+      "address": "win@crypto-prize.example",
+      "domain": "crypto-prize.example",
+      "kind": "spammy",
+      "folder": "INBOX",
+      "count": 25,
+      "seen": 0,
+      "with_big_attachment": 0,
+      "unsubscribe": "https",
+      "one_click": false,
+      "dkim": "fail",
+      "unsubscribe_offered": false
+    },
+    {
+      "key": "spam2",
+      "address": "offers@cheap-pills.example",
+      "domain": "cheap-pills.example",
+      "kind": "spammy",
+      "folder": "INBOX",
+      "count": 20,
+      "seen": 0,
+      "with_big_attachment": 0,
+      "unsubscribe": "mailto",
+      "one_click": false,
+      "dkim": "none",
+      "unsubscribe_offered": false
+    },
+    {
+      "key": "gitnotif",
+      "address": "notifications@codehost.example",
+      "domain": "codehost.example",
+      "kind": "notification",
+      "folder": "INBOX",
+      "count": 60,
+      "seen": 39,
+      "with_big_attachment": 0,
+      "unsubscribe": "https",
+      "one_click": false,
+      "dkim": "aligned",
+      "unsubscribe_offered": true
+    },
+    {
+      "key": "calendar",
+      "address": "calendar-noreply@calendar.example",
+      "domain": "calendar.example",
+      "kind": "notification",
+      "folder": "INBOX",
+      "count": 25,
+      "seen": 22,
+      "with_big_attachment": 0,
+      "unsubscribe": null,
+      "one_click": false,
+      "dkim": "aligned",
+      "unsubscribe_offered": false
+    },
+    {
+      "key": "bank",
+      "address": "no-reply@mybank.example",
+      "domain": "mybank.example",
+      "kind": "receipt",
+      "folder": "Receipts",
+      "count": 24,
+      "seen": 21,
+      "with_big_attachment": 0,
+      "unsubscribe": null,
+      "one_click": false,
+      "dkim": "aligned",
+      "unsubscribe_offered": false
+    },
+    {
+      "key": "shopreceipt",
+      "address": "orders@shop-weekly.example",
+      "domain": "shop-weekly.example",
+      "kind": "receipt",
+      "folder": "Receipts",
+      "count": 10,
+      "seen": 10,
+      "with_big_attachment": 0,
+      "unsubscribe": null,
+      "one_click": false,
+      "dkim": "aligned",
+      "unsubscribe_offered": false
+    },
+    {
+      "key": "alice",
+      "address": "alice@friends.example",
+      "domain": "friends.example",
+      "kind": "personal",
+      "folder": "INBOX",
+      "count": 20,
+      "seen": 20,
+      "with_big_attachment": 5,
+      "unsubscribe": null,
+      "one_click": false,
+      "dkim": "aligned",
+      "unsubscribe_offered": false
+    },
+    {
+      "key": "bob",
+      "address": "bob@work.example",
+      "domain": "work.example",
+      "kind": "personal",
+      "folder": "INBOX",
+      "count": 15,
+      "seen": 15,
+      "with_big_attachment": 6,
+      "unsubscribe": null,
+      "one_click": false,
+      "dkim": "aligned",
+      "unsubscribe_offered": false
+    }
+  ],
+  "edge_cases": [
+    {
+      "label": "no-message-id",
+      "folder": "INBOX",
+      "subject": "Message without a Message-ID"
+    },
+    {
+      "label": "html-only",
+      "folder": "INBOX",
+      "subject": "HTML-only body"
+    },
+    {
+      "label": "long-subject",
+      "folder": "INBOX",
+      "subject": "A very long subject that keeps going that keeps going that keeps going that keep"
+    },
+    {
+      "label": "duplicate-message-id",
+      "folder": "INBOX",
+      "subject": "Same message in two folders"
+    },
+    {
+      "label": "duplicate-message-id",
+      "folder": "Archive",
+      "subject": "Same message in two folders"
+    },
+    {
+      "label": "display-name-spoof",
+      "folder": "INBOX",
+      "subject": "Your account is locked"
+    }
+  ],
+  "total_messages": 355,
+  "total_bytes": 40780746,
+  "folder_counts": {
+    "INBOX": 320,
+    "Receipts": 34,
+    "Archive": 1
+  }
+}
