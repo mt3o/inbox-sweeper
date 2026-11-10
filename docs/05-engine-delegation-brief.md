@@ -19,7 +19,9 @@ Oct 10, 2026 · @Teodor
 
 ## Tasks
 
-1. **Smoke test first.** Minimal Bun script using ImapFlow against a real IMAP account (hostname, implicit TLS, port 993): connect, list folders, fetch a handful of envelopes. Sign in with an **app password** (the app's default; OAuth is only via the user's own client ID, later). Confirm it runs clean under the latest Bun. Note the version used.
+1. **Smoke test first.** Minimal Bun script using ImapFlow (hostname, implicit TLS, port 993): connect, list folders, fetch a handful of envelopes. Confirm it runs clean under the latest Bun. Note the version used. Two accounts:
+   - **Generic IMAP:** a dedicated test mailbox on a plain Dovecot server, signed in with a password. Seed it with synthetic mail via IMAP `APPEND` (no sending): newsletters with `List-Id`, `List-Unsubscribe` and `List-Unsubscribe-Post`, mail with passing and failing `Authentication-Results`, large messages, attachments, a few hundred from repeat senders. Seeded headers are fabricated, so DKIM tests here only check parsing.
+   - **Gmail via OAuth:** the app's own Google client in **Testing** status, with the tester as a test user. Loopback redirect plus PKCE, then XOAUTH2 with ImapFlow's `accessToken`. Refresh tokens expire after 7 days in Testing status; that's fine for the spike. Refresh must work without a new consent screen.
    - **Gmail checks, record the results:** does the server advertise `X-GM-EXT-1`, and does `X-GM-MSGID` stay the same for one message seen under two labels? If yes, it becomes the Gmail identity key (doc 03, Message identity). Also check whether partial body fetch with `BODY.PEEK[...]<0.4096>` works through ImapFlow, for the preview peek, and that it leaves `\Seen` unset.
 2. **SQLite schema** via `bun:sqlite` (Kysely, timestamp-named migrations, per doc 03): a messages table (uid + uidvalidity, folder, Message-Id, Gmail `X-GM-MSGID` when available, from, subject, date, size, flags, and the headers `List-Id`, `List-Unsubscribe`, `List-Unsubscribe-Post` and `Authentication-Results`), indexed for grouping by sender / domain / subject / size / age. Store the unsubscribe headers so a bundle knows which methods it offers (one-click, web link, mailto), and the DKIM result so unsubscribe can be offered only to authenticated senders. Design for incremental re-index, not full rescans.
 3. **Indexer:** connect, walk folders, fetch envelopes + the headers listed above (not full bodies), write to SQLite. Handle Gmail labels as folders — a message with multiple labels appears under each. Headers only keeps indexing far below Gmail's ~2,500 MB/day IMAP download cap; never fetch bodies or attachments here.
@@ -43,4 +45,5 @@ Oct 10, 2026 · @Teodor
 
 - Naive-Bayes learner, Ollama/Haiku escalation path, the bulk-action queue and undo/backup layer, the Tauri shell, the web frontend.
 - Unsubscribe execution (one-click HTTPS request, mailto hand-off), the preview peek, and the size-limited backup. The spike only stores what they need.
-- OAuth via the user's own client ID.
+- Bring-your-own OAuth client for self-hosted mode, and the app-password fallback.
+- Google verification of the shipped client (privacy policy, domain, demo video).

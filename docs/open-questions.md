@@ -40,21 +40,46 @@ needed. SMTP is not planned, not even later.
 unsubscribe address (sent from the user's account after confirming)" and replace
 it with the mailto hand-off. Add the DKIM gate to the Unsubscribe section.
 
-### 4. Authentication: no shipped OAuth secrets
-- **Primary: app password** (Gmail requires 2-Step Verification). This is the
-  path imapsync documents first for personal Gmail. It doesn't work for
-  work/school accounts, Advanced Protection, or security-key-only 2SV.
-- **Secondary: bring your own OAuth client.** The user creates a client in
-  their own Google Cloud (or Azure) project and enters the client ID in
-  Settings. Each user is "personal use", so there's no verification and no
-  100-user cap.
-- **The app never ships its own client ID or secret.** That rules out Google
-  verification entirely.
+### 4. Authentication: our own verified Google client for the desktop app
+**Revised 2026-11-10.** The first version (app password first, never a client
+of our own) is replaced. App passwords failed when tried in practice, so a
+proper OAuth sign-in is needed for Gmail.
+
+- **Desktop app: we ship our own Google OAuth client** ("Desktop app" type,
+  loopback redirect to `127.0.0.1`, PKCE). It is the default Gmail sign-in.
+  Google treats a desktop client's secret as not confidential, so shipping
+  it in the binary is expected.
+- **Verification, without the security assessment (expected).** IMAP needs
+  the restricted scope `https://mail.google.com/`, so the client must pass
+  Google's restricted-scope verification. Google requires the paid security
+  assessment (CASA) only for apps that "have the ability to access data from
+  or through a third-party server". The desktop app keeps mail on the user's
+  machine, so we expect verification alone. Not yet confirmed with Google's
+  reviewers. Verification needs:
+  - a privacy policy on the same domain as the app's homepage, with that
+    domain verified in Google Search Console;
+  - a demo video of the consent flow;
+  - branding (name, logo, support email);
+  - reverification every 12 months.
+  Until it's verified, the client stays in Testing status: up to 100 named
+  test users, and refresh tokens expire after 7 days.
+- **Self-hosted mode: bring your own client.** A shipped client needs its
+  redirect URLs registered in advance, and we can't register every user's
+  domain. Google's device-code flow doesn't allow Gmail scopes. A server
+  running the engine would also likely bring the security assessment back.
+  So self-hosted users create a client in their own Google Cloud project and
+  enter its client ID in Settings ("personal use": no verification needed).
+- **App password: kept as an option, not the default.** Google still offers
+  app passwords for personal accounts with 2-Step Verification (less-secure
+  password sign-in ended 14 Mar 2025; app passwords didn't). They don't work
+  for work/school accounts, Advanced Protection, or security-key-only 2SV, and
+  they failed in our own test. Low expectations; it costs little to keep.
 - Re-auth must be a clear flow: Gmail-scoped tokens die on a password change.
-- **The principle (confirmed 2026-10-10):** the app never depends on a
-  registration we own. The reason isn't only Google's verification cost, so
-  it applies to Microsoft too, even though Microsoft would let us ship an
-  unverified public client.
+- **The old principle is dropped:** "the app never depends on a registration
+  we own" no longer holds for Google desktop sign-in. It held for Microsoft
+  only because of that principle. **Microsoft is out of scope for now**
+  (decided 2026-11-10); the Outlook text below stands until we come back to
+  it, and shipping a Microsoft public client is cheap if we do.
 - **Outlook.com is bring-your-own only.** Microsoft turned off Basic auth for
   personal accounts (outlook.com, hotmail, live, msn) on 16 Sept 2024, and app
   passwords are not a workaround (support.microsoft.com, "Outlook and other
@@ -70,7 +95,9 @@ it with the mailto hand-off. Add the DKIM gate to the Unsubscribe section.
   FAQ still says app passwords work for personal accounts; that text dates
   from Sept 2024 and contradicts Microsoft.)
 
-Sources (fetched 2026-10-10):
+Sources (fetched 2026-10-10, and 2026-11-10 for the revision):
+- Restricted-scope verification and when CASA applies:
+  developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification
 - IMAP needs the restricted scope `https://mail.google.com/`
   (developers.google.com/workspace/gmail/imap/xoauth2-protocol).
 - Tokens of apps in "Testing" status expire after 7 days
