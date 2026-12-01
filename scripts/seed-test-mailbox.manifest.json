@@ -1,6 +1,7 @@
 {
   "seed": 42,
   "now": "2026-11-01T12:00:00+00:00",
+  "note": "Sender counts leave out the edge cases, which are listed separately with their sender.",
   "senders": [
     {
       "key": "shopnews",
@@ -203,36 +204,42 @@
     {
       "label": "no-message-id",
       "folder": "INBOX",
+      "sender": "Ghost <ghost@nowhere.example>",
       "subject": "Message without a Message-ID"
     },
     {
       "label": "html-only",
       "folder": "INBOX",
+      "sender": "Html Only <html@htmlonly.example>",
       "subject": "HTML-only body"
     },
     {
       "label": "long-subject",
       "folder": "INBOX",
+      "sender": "Verbose <long@verbose.example>",
       "subject": "A very long subject that keeps going that keeps going that keeps going that keep"
     },
     {
       "label": "duplicate-message-id",
       "folder": "INBOX",
+      "sender": "Alice Example <alice@friends.example>",
       "subject": "Same message in two folders"
     },
     {
       "label": "duplicate-message-id",
       "folder": "Archive",
+      "sender": "Alice Example <alice@friends.example>",
       "subject": "Same message in two folders"
     },
     {
       "label": "display-name-spoof",
       "folder": "INBOX",
+      "sender": "My Bank <security@mybank-alerts.example>",
       "subject": "Your account is locked"
     }
   ],
   "total_messages": 355,
-  "total_bytes": 40780746,
+  "total_bytes": 41300568,
   "folder_counts": {
     "INBOX": 320,
     "Receipts": 34,

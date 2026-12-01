@@ -31,7 +31,7 @@ The primary user is one technical person with one to several mailboxes, often ye
 
 The user reaches a browsable dashboard in under 5 minutes; the full scan keeps running in the background.
 
-1. **Add account.** Presets for Gmail, Outlook, Fastmail, iCloud and custom IMAP. Gmail sign-in is **"Sign in with Google"** in the desktop app, through the app's own verified OAuth client. In self-hosted mode, users bring their **own OAuth client**: they create it in their own Google Cloud project and paste its client ID. An **app password** remains an option (Gmail needs 2-Step Verification for one), but it isn't the default. **Outlook.com accounts need their own client** (Azure): Microsoft no longer accepts app passwords for them. The Outlook preset says so up front and links to setup steps. The app never borrows another app's OAuth client. A connection test lists the folders it found.
+1. **Add account.** Presets for Gmail, Outlook, Fastmail, iCloud and custom IMAP. Sign-in is an **app password** by default (Gmail needs 2-Step Verification for one). Users who can't use app passwords (e.g. work or school Google accounts) can bring their **own OAuth client**: they create it in their own Google Cloud or Azure project and paste its client ID. **Outlook.com accounts always need their own client:** Microsoft no longer accepts app passwords for them. The Outlook preset says so up front and links to setup steps. The app never ships an OAuth client of its own, and never borrows another app's. A connection test lists the folders it found.
 2. **Pick folders.** Inbox is selected by default; Archive, All Mail and others are opt-in.
 3. **Set protections.** Three checkboxes, pre-ticked: starred/flagged mail, mail from people I've replied to, mail from the last 7 days.
 4. **First scan.** A progress bar shows messages indexed and time left. Partial results are usable immediately.
@@ -194,7 +194,7 @@ Backup never downloads everything by default; providers cap downloads (Gmail all
 
 ## Settings and privacy
 
-- **Accounts:** add, re-authenticate, pause sync, remove. Sign-in with Google (desktop), the user's own OAuth client ID (self-hosted, Outlook), or an app password. If a sign-in stops working (e.g. after a password change), the account shows a clear "Sign in again" prompt. Removing an account deletes its local index and training data.
+- **Accounts:** add, re-authenticate, pause sync, remove. Sign-in by app password, or by the user's own OAuth client ID. If a sign-in stops working (e.g. after a password change), the account shows a clear "Sign in again" prompt. Removing an account deletes its local index and training data.
 - **Protections:** starred/flagged, replied-to contacts, recent-days window, a VIP sender list.
 - **Classification:** engine on/off, escalation threshold, Ollama URL and model picker (lists installed models), Haiku API key, redaction, monthly spend cap.
 - **Sync:** interval, folders per account.

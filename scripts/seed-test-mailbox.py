@@ -7,10 +7,12 @@ mailbox. A manifest of what was seeded is written next to this script, for
 the spike to check its bundles against.
 
 Reads TEST_IMAP_HOST, TEST_IMAP_PORT, TEST_IMAP_USER, TEST_IMAP_PASS from the
-environment or from ../.env.
+environment or from ../.env. It refuses to run unless the user name contains
+"sweeper-test". --reset deletes EVERYTHING in INBOX, Receipts and Archive, not
+only seeded mail: point it at a throwaway mailbox only.
 
     python3 scripts/seed-test-mailbox.py            # seed (refuses if not empty)
-    python3 scripts/seed-test-mailbox.py --reset    # wipe seeded folders, reseed
+    python3 scripts/seed-test-mailbox.py --reset    # empty INBOX, Receipts, Archive; reseed
 
 Authentication-Results headers here are fabricated: they test parsing and the
 DKIM gate's logic, not real DKIM verification.
@@ -23,7 +25,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from email.utils import format_datetime, make_msgid
+from email.utils import format_datetime
 from pathlib import Path
 
 SEED = 42
@@ -103,6 +105,23 @@ SENDERS = [
 BIG_ATTACHMENT_SENDERS = {"bob": 6, "alice": 5, "shopnews": 2}  # how many mails get a big attachment
 
 
+def msgid(idstring, dom):
+    """A fixed Message-ID, so a reseed writes the same IDs."""
+    return f"<{idstring}@{dom}>"
+
+
+def ok(resp, what):
+    """imaplib returns NO instead of raising; stop rather than record mail that wasn't written."""
+    if resp[0] != "OK":
+        sys.exit(f"{what} failed: {resp}")
+    return resp
+
+
+def wire(m):
+    """The bytes the server stores (CRLF line ends), so sizes match RFC822.SIZE."""
+    return m.as_bytes(policy=m.policy.clone(linesep="\r\n"))
+
+
 def auth_results(s):
     dom = s["addr"].split("@")[1]
     if s["dkim"] == "none":
@@ -122,7 +141,7 @@ def build(s, i, when):
     m["To"] = f"Sweeper Test <{TO}>"
     m["Subject"] = subj
     m["Date"] = format_datetime(when)
-    m["Message-ID"] = make_msgid(idstring=f'{s["key"]}{i}', domain=dom)
+    m["Message-ID"] = msgid(f'{s["key"]}{i}', dom)
     ar = auth_results(s)
     if ar:
         m["Authentication-Results"] = ar
@@ -166,17 +185,17 @@ def edge_cases():
     # HTML only
     m = EmailMessage(); m["From"] = "Html Only <html@htmlonly.example>"; m["To"] = TO
     m["Subject"] = "HTML-only body"; m["Date"] = format_datetime(NOW - timedelta(days=5))
-    m["Message-ID"] = make_msgid(idstring="htmlonly", domain="htmlonly.example")
+    m["Message-ID"] = msgid("htmlonly", "htmlonly.example")
     m.set_content("<html><body><p>Only <b>HTML</b> here.</p><script>alert(1)</script></body></html>", subtype="html")
     out.append(("INBOX", m, "", NOW - timedelta(days=5), "html-only"))
     # very long subject
     m = EmailMessage(); m["From"] = "Verbose <long@verbose.example>"; m["To"] = TO
     m["Subject"] = "A very long subject " + "that keeps going " * 25; m["Date"] = format_datetime(NOW - timedelta(days=8))
-    m["Message-ID"] = make_msgid(idstring="longsubj", domain="verbose.example")
+    m["Message-ID"] = msgid("longsubj", "verbose.example")
     m.set_content("Long subject test.\n")
     out.append(("INBOX", m, "", NOW - timedelta(days=8), "long-subject"))
     # same Message-ID in two folders (label-like copy, dedup gate)
-    mid = make_msgid(idstring="dupe", domain="friends.example")
+    mid = msgid("dupe", "friends.example")
     for folder in ("INBOX", "Archive"):
         m = EmailMessage(); m["From"] = "Alice Example <alice@friends.example>"; m["To"] = TO
         m["Subject"] = "Same message in two folders"; m["Date"] = format_datetime(NOW - timedelta(days=12))
@@ -186,7 +205,7 @@ def edge_cases():
     # From display name spoofing a known brand, different domain
     m = EmailMessage(); m["From"] = '"My Bank" <security@mybank-alerts.example>'; m["To"] = TO
     m["Subject"] = "Your account is locked"; m["Date"] = format_datetime(NOW - timedelta(days=1))
-    m["Message-ID"] = make_msgid(idstring="spoof", domain="mybank-alerts.example")
+    m["Message-ID"] = msgid("spoof", "mybank-alerts.example")
     m["Authentication-Results"] = "mx.test.example; dkim=none; spf=fail; dmarc=fail header.from=mybank-alerts.example"
     m.set_content("Click here to unlock.\n")
     out.append(("INBOX", m, "", NOW - timedelta(days=1), "display-name-spoof"))
@@ -194,6 +213,7 @@ def edge_cases():
 
 
 def main():
+    random.seed(SEED)  # MIME boundaries come from the global RNG
     env = load_env()
     global TO
     host, user = env["TEST_IMAP_HOST"], env["TEST_IMAP_USER"]
@@ -206,18 +226,20 @@ def main():
     existing = {l.decode().rsplit(' "." ', 1)[-1].strip('"') for l in c.list()[1]}
     for f in FOLDERS:
         if f not in existing:
-            c.create(f)
+            ok(c.create(f), f"CREATE {f}")
     if "--reset" in sys.argv:
         for f in FOLDERS:
-            c.select(f)
-            c.store("1:*", "+FLAGS.SILENT", "(\\Deleted)")
-            c.expunge()
+            if int(ok(c.select(f), f"SELECT {f}")[1][0]) > 0:
+                ok(c.store("1:*", "+FLAGS.SILENT", "(\\Deleted)"), f"STORE in {f}")
+                ok(c.expunge(), f"EXPUNGE {f}")
     else:
         for f in FOLDERS:
-            if int(c.select(f)[1][0]) > 0:
+            if int(ok(c.select(f), f"SELECT {f}")[1][0]) > 0:
                 sys.exit(f"{f} is not empty; run with --reset to wipe and reseed")
 
-    manifest = {"seed": SEED, "now": NOW.isoformat(), "senders": [], "edge_cases": []}
+    manifest = {"seed": SEED, "now": NOW.isoformat(),
+                "note": "Sender counts leave out the edge cases, which are listed separately with their sender.",
+                "senders": [], "edge_cases": []}
     total, total_bytes = 0, 0
     for s in SENDERS:
         folder = s.get("folder", "INBOX")
@@ -233,8 +255,9 @@ def main():
                 flags.append("\\Seen"); seen += 1
             if s["kind"] == "personal" and rng.random() < 0.15:
                 flags.append("\\Flagged")
-            raw = m.as_bytes()
-            c.append(folder, "(" + " ".join(flags) + ")", imaplib.Time2Internaldate(when.timestamp()), raw)
+            raw = wire(m)
+            ok(c.append(folder, "(" + " ".join(flags) + ")", imaplib.Time2Internaldate(when.timestamp()), raw),
+               f"APPEND to {folder}")
             total += 1; total_bytes += len(raw)
         manifest["senders"].append(dict(
             key=s["key"], address=s["addr"], domain=s["addr"].split("@")[1], kind=s["kind"], folder=folder,
@@ -242,14 +265,14 @@ def main():
             one_click=s["one_click"], dkim=s["dkim"],
             unsubscribe_offered=bool(s["unsub"]) and s["dkim"] == "aligned"))
     for folder, m, flags, when, label in edge_cases():
-        raw = m.as_bytes()
-        c.append(folder, f"({flags})", imaplib.Time2Internaldate(when.timestamp()), raw)
+        raw = wire(m)
+        ok(c.append(folder, f"({flags})", imaplib.Time2Internaldate(when.timestamp()), raw), f"APPEND to {folder}")
         total += 1; total_bytes += len(raw)
-        manifest["edge_cases"].append(dict(label=label, folder=folder, subject=str(m["Subject"])[:80]))
+        manifest["edge_cases"].append(dict(label=label, folder=folder, sender=str(m["From"]), subject=str(m["Subject"])[:80]))
     manifest["total_messages"] = total
     manifest["total_bytes"] = total_bytes
     for f in FOLDERS:
-        manifest.setdefault("folder_counts", {})[f] = int(c.select(f)[1][0])
+        manifest.setdefault("folder_counts", {})[f] = int(ok(c.select(f), f"SELECT {f}")[1][0])
     c.logout()
     MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     print(f"seeded {total} messages, {total_bytes/1e6:.1f} MB; folders {manifest['folder_counts']}")
