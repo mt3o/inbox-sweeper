@@ -41,6 +41,17 @@ unsubscribe address (sent from the user's account after confirming)" and replace
 it with the mailto hand-off. Add the DKIM gate to the Unsubscribe section.
 
 ### 4. Authentication: no shipped OAuth secrets
+**Restored 2026-12-01, provisional until the smoke test passes.** On 2026-11-10 this was briefly revised on an
+unmerged branch to "ship our own verified Google client", because app
+passwords had failed when tried in practice. An app password has since been
+obtained for the test Gmail account, so the original decision is back: app
+password first, OAuth later and only with the user's own client. Having the
+password doesn't prove the IMAP login works: the spike's Gmail smoke test
+(doc 05, task 1) has to show that, and this item reopens if it fails.
+Shipping our own client would need Google's restricted-scope verification
+(privacy policy on a verified domain, demo video, yearly reverification);
+that stays rejected.
+
 - **Primary: app password** (Gmail requires 2-Step Verification). This is the
   path imapsync documents first for personal Gmail. It doesn't work for
   work/school accounts, Advanced Protection, or security-key-only 2SV.
