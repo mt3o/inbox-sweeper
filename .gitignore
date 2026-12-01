@@ -4,3 +4,6 @@
 # Secrets
 .env
 *.key
+
+# Python
+__pycache__/
