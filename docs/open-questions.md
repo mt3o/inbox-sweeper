@@ -41,13 +41,14 @@ unsubscribe address (sent from the user's account after confirming)" and replace
 it with the mailto hand-off. Add the DKIM gate to the Unsubscribe section.
 
 ### 4. Authentication: no shipped OAuth secrets
-**Restored 2026-12-01, provisional until the smoke test passes.** On 2026-11-10 this was briefly revised on an
+**Restored 2026-12-01.** On 2026-11-10 this was briefly revised on an
 unmerged branch to "ship our own verified Google client", because app
 passwords had failed when tried in practice. An app password has since been
-obtained for the test Gmail account, so the original decision is back: app
-password first, OAuth later and only with the user's own client. Having the
-password doesn't prove the IMAP login works: the spike's Gmail smoke test
-(doc 05, task 1) has to show that, and this item reopens if it fails.
+obtained for the test Gmail account, and the IMAP login with it works
+(checked 2026-12-01 with Python's `imaplib` against `imap.gmail.com:993`,
+read-only). So the original decision is back: app password first, OAuth
+later and only with the user's own client. The same login through ImapFlow
+under Bun is still to be shown by the spike (doc 05, task 1).
 Shipping our own client would need Google's restricted-scope verification
 (privacy policy on a verified domain, demo video, yearly reverification);
 that stays rejected.
@@ -183,6 +184,10 @@ Decisions:
   Low priority, to sort out before the first public release.
 
 ## To verify
+- **Gmail capabilities, seen 2026-12-01** on a personal account: `X-GM-EXT-1`,
+  `CONDSTORE`, `MOVE`, `UIDPLUS`, `IDLE` and `ENABLE` are advertised;
+  `QRESYNC` and `PREVIEW` are not. So incremental sync on Gmail can't rely on
+  `QRESYNC`, and the RFC 8970 preview speed-up doesn't apply there.
 - **Gmail identity:** `X-GM-MSGID` is confirmed by Google's docs
   (developers.google.com/gmail/imap/imap-extensions): a 64-bit ID, unique
   per message across folders, usable in FETCH and in SEARCH / UID SEARCH. It
