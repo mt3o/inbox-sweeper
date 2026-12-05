@@ -1,0 +1,28 @@
+{
+  "name": "inbox-sweeper-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "smoke": "bun run scripts/smoke.ts",
+    "index": "bun run src/cli.ts",
+    "compile": "bun build --compile src/cli.ts --outfile dist/inbox-sweeper-engine"
+  },
+  "dependencies": {
+    "@mt3o/middleware-pipe": "./vendor/mt3o-middleware-pipe-1.1.0.tgz",
+    "config-layers": "^0.4.0",
+    "html-to-text": "^10.0.1",
+    "iconv-lite": "^0.7.3",
+    "imapflow": "^2.12.2",
+    "kysely": "^0.28.2",
+    "kysely-bun-sqlite": "^0.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/html-to-text": "^9.0.4",
+    "typescript": "^7.0.2"
+  }
+}
