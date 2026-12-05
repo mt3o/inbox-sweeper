@@ -45,10 +45,9 @@ it with the mailto hand-off. Add the DKIM gate to the Unsubscribe section.
 unmerged branch to "ship our own verified Google client", because app
 passwords had failed when tried in practice. An app password has since been
 obtained for the test Gmail account, and the IMAP login with it works
-(checked 2026-12-01 with Python's `imaplib` against `imap.gmail.com:993`,
-read-only). So the original decision is back: app password first, OAuth
-later and only with the user's own client. The same login through ImapFlow
-under Bun is still to be shown by the spike (doc 05, task 1).
+(checked 2026-12-01 with Python's `imaplib`, and 2026-12-05 through ImapFlow
+under Bun in the engine spike). So the original decision is back: app
+password first, OAuth later and only with the user's own client.
 Shipping our own client would need Google's restricted-scope verification
 (privacy policy on a verified domain, demo video, yearly reverification);
 that stays rejected.
@@ -192,11 +191,14 @@ Decisions:
   (developers.google.com/gmail/imap/imap-extensions): a 64-bit ID, unique
   per message across folders, usable in FETCH and in SEARCH / UID SEARCH. It
   is the decimal form of the hex ID used by the Gmail web UI and the Gmail
-  API. Still check it once in the engine spike (doc 05).
+  API. **Checked in the engine spike, 2026-12-05:** 20 messages sampled from
+  INBOX were each found in All Mail under the same ID. It is the identity key
+  for Gmail (doc 06).
 - **Open in Gmail by hex ID:** because of the above, decision 6 could link
   straight to the message with the hex form of `X-GM-MSGID` instead of the
   `rfc822msgid:` search, which avoids search misses on odd Message-IDs. Test
-  both URL shapes in the spike and keep whichever works.
+  both URL shapes and keep whichever works. Not tested in the engine spike:
+  it needs a signed-in browser.
 
 ## Decided, on one condition: middleware-pipe 1.1.0
 
@@ -205,6 +207,10 @@ Decisions:
 `^1.1.0`: `^1.0.0` would still accept the old behaviour.)
 The fix is expected before coding starts here. The action pipeline is built
 on it, as proposed below.
+
+**Gate passed for the spike, 2026-12-05:** the local 1.1.0 build has both
+fixes (`engine/tests/middleware-pipe-gate.test.ts`). npm still has 1.0.0, so
+the second half below is still open.
 
 **Gate:** at the start of the implementation phase, before any engine code,
 check that 1.1.0 has both defects fixed. If it doesn't, stop and reopen this

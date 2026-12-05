@@ -7,3 +7,10 @@
 
 # Python
 __pycache__/
+
+# Engine
+node_modules/
+engine/dist/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
