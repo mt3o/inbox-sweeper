@@ -126,25 +126,29 @@ total bytes, unsubscribe methods and the DKIM gate. All match.
 **Speed** (`engine/scripts/bench-bundles.ts`, synthetic Gmail-like account, each message
 under one or two labels, on this ARM server):
 
-| | 100,000 messages (160,000 rows) |
-| --- | --- |
-| Sender bundles, top 50 | 22 ms |
-| Domain bundles, top 50 | 20 ms |
-| Subject bundles | 18 ms |
-| List bundles, top 50 | 8 ms |
-| Size buckets | 43 ms |
-| Age buckets | 62 ms |
-| Message count | 5 ms |
-| Filling the index | 27 s (5,900 rows/s) |
+| | 100,000 messages (160,000 rows) | 1,000,000 messages (1,600,000 rows) |
+| --- | --- | --- |
+| Sender bundles, top 50 | 22 ms | 180 ms |
+| Domain bundles, top 50 | 20 ms | 179 ms |
+| Subject bundles | 18 ms | 174 ms |
+| List bundles, top 50 | 8 ms | 66 ms |
+| Size buckets | 43 ms | 431 ms |
+| Age buckets | 62 ms | 627 ms |
+| Message count | 5 ms | 46 ms |
+| Filling the index | 27 s (5,900 rows/s) | 23 min (1,100 rows/s) |
+| Index file | not measured | 940 MB |
 
-Every query is answered from one covering index (checked with `explain query plan`).
-Size and age scan all primary rows of the account, so they grow with the mailbox; the
-others also scan, but only the index.
+Every query is answered from one covering index (checked with `explain query plan`), and
+each scans all of the account's primary rows in that index, so times grow in step with
+the mailbox. At a million messages the dashboard's bundles are still under a second, but
+size and age are slow enough that a large account will want them cached (they are cheap-tier
+data, recomputable at any time).
 
-**Filling is the weak spot.** The rate drops as the index grows, because inserts scatter
-across the covering indexes. A million-message fill was started and is reported in the
-engineering log; for a first full index of a large mailbox, creating the bundle indexes
-after the load instead of before is the obvious next thing to try.
+**Filling is the weak spot.** The rate falls as the index grows (5,900 rows/s at 100,000
+messages, 1,100 rows/s over a million), because new rows scatter across the covering
+indexes and the index outgrows the page cache. The network will usually be slower than
+this for a first index, but not by much on a fast connection. The obvious next thing to
+try is creating the bundle indexes after a folder's first load instead of before.
 
 ## 5. Stubs
 
@@ -199,4 +203,31 @@ Around it:
 - **Migrations and concurrent engines:** a second process waits on SQLite's lock (30 s
   busy timeout). The explicit startup lock from doc 03 is not there.
 - Tests cover the core against the in-memory mailbox and the SQLite adapter against an
-  in-memory database (35 tests). The ImapFlow adapter is covered only by the live scripts.
+  in-memory database (63 tests). The ImapFlow adapter is covered only by the live scripts.
+- **Flag resync writes one row at a time.** Without `CONDSTORE` that is one statement per
+  stored message on every pass.
+- **A timed-out hook is told to stop, not forced to.** It gets an abort signal and its own
+  copy of the chunk; a hook that ignores the signal can still write to its own store.
+
+## Review
+
+An independent review of the code ran after the first version. What it found and what was
+done:
+
+| Finding | Fix |
+| --- | --- |
+| A server refusing `UID SEARCH` was read as "the folder is empty", and the index deleted every row of it for good. | The adapter throws instead. The indexer also fetches again any message the server has and the index lacks. |
+| The DKIM check split on every `;`, so the common OpenDKIM format (a comment containing `;`) never passed. | Replaced by a parser that follows the header's structure: comments dropped, quoted strings kept whole. |
+| The DKIM check could be fooled: a signer domain read as a prefix of a longer one, the first `@` taken from `header.i`, a fake result inside a quoted envelope address or a comment. | Same parser; 11 adversarial tests. A single-label signer (`header.d=com`) never aligns. |
+| A first pass that died left rows nothing ever cleaned up, if the folder then changed `UIDVALIDITY` or was deleted. | A folder is registered before its first fetch, so the next pass knows about it. |
+| One failing folder stopped the whole account. | Each folder fails on its own and is reported; the rest are indexed. |
+| Indexing with a folder filter deleted every other folder from the index. | Only folders gone from the server are removed. |
+| A progress callback that threw after Execute skipped Settle and lost the result. | After Execute or Settle the run continues and returns the error; before, the phase fails. |
+| The "one primary copy" rule broke for a batch with two accounts. | Chosen per account. A row's identity is documented as fixed for its place. |
+| Preview text in legacy charsets (iso-8859-2, windows-1250, koi8-r) came out garbled: Bun's `TextDecoder` lacks them. | Decoded with `iconv-lite`. |
+| Age buckets trusted absurd Date headers. | Outside 1990..tomorrow, the server's arrival time is used. |
+| The adapter mislabelled errors (a missing folder as "protocol", a lost connection as "not found"). | Mapped by ImapFlow's error codes. |
+| The in-memory mailbox was kinder than a real server. | It can now fail a call, cut a fetch short, and no longer bumps the mod-sequence on expunge. |
+
+Left as found: the two limits already listed above (the receiving server's name in
+`Authentication-Results` is not checked, and there is no public-suffix list).

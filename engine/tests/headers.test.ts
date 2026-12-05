@@ -59,3 +59,35 @@ test("identityKey prefers the Gmail id", () => {
   expect(identityKey(GmailMessageId("123"), "INBOX", "9", 4)).toBe("gm:123");
   expect(identityKey(null, "INBOX", "9", 4)).toBe("uid:INBOX:9:4");
 });
+
+describe("dkimAligned reads structure, not text", () => {
+  const bank = "bank.example";
+  test("a comment containing ';' does not hide the result (OpenDKIM format)", () => {
+    expect(dkimAligned("mail.example.org; dkim=pass (2048-bit key; unprotected) header.d=shop.example header.i=@shop.example header.a=rsa-sha256", "shop.example")).toBe(true);
+  });
+  test("spaces around '=' are allowed", () => expect(dkimAligned("mx; dkim = pass header.d = bank.example", bank)).toBe(true));
+  test("a signer domain is never read as a prefix of a longer one", () => {
+    expect(dkimAligned("mx; dkim=pass header.d=bank.example_evil.attacker.example", bank)).toBe(false);
+    expect(dkimAligned("mx; dkim=pass header.d=bank.exampleé.attacker.example", bank)).toBe(false);
+  });
+  test("header.i uses the last '@'", () => {
+    expect(dkimAligned('mx; dkim=pass header.i="x@bank.example"@attacker.example', bank)).toBe(false);
+    expect(dkimAligned("mx; dkim=pass header.i=x@bank.example@attacker.example", bank)).toBe(false);
+  });
+  test("a result inside a quoted string or a comment is not a result", () => {
+    expect(dkimAligned('mx; spf=pass smtp.mailfrom="a; dkim=pass header.d=bank.example"@attacker.example; dkim=none', bank)).toBe(false);
+    expect(dkimAligned("mx; dkim=fail (bad sig; dkim=pass header.d=bank.example) header.d=attacker.example", bank)).toBe(false);
+  });
+  test("header.d inside a comment, a reason or another property name does not count", () => {
+    expect(dkimAligned("mx; dkim=pass (header.d=bank.example) header.d=attacker.example", bank)).toBe(false);
+    expect(dkimAligned('mx; dkim=pass reason="header.d=bank.example" header.d=attacker.example', bank)).toBe(false);
+    expect(dkimAligned("mx; dkim=pass x-header.d=bank.example header.d=attacker.example", bank)).toBe(false);
+  });
+  test("header.d wins over header.i", () => expect(dkimAligned("mx; dkim=pass header.i=@bank.example header.d=attacker.example", bank)).toBe(false));
+  test("a single-label signer never aligns", () => expect(dkimAligned("mx; dkim=pass header.d=com", "bank.com")).toBe(false));
+  test("a trailing dot is the same domain", () => expect(dkimAligned("mx; dkim=pass header.d=bank.example.", bank)).toBe(true));
+  test("a malformed header is trusted for nothing", () => expect(dkimAligned('mx; dkim=pass header.d=bank.example (unclosed', bank)).toBe(false));
+  test("any passing aligned signature among several is enough", () => {
+    expect(dkimAligned("mx; dkim=pass header.d=esp.example; dkim=pass header.d=bank.example; spf=fail", bank)).toBe(true);
+  });
+});

@@ -113,10 +113,12 @@ export interface Bundle {
 
 export interface IndexFolderResult {
   folder: FolderPath;
-  mode: "full" | "incremental" | "unchanged";
+  mode: "full" | "incremental" | "unchanged" | "failed";
   added: number;
   removed: number;
   flagsUpdated: number;
+  /** Set when mode is "failed": this folder was skipped, the others were still indexed. */
+  error?: SourceError;
 }
 
 /** Errors as values at the edge: adapters turn library failures into these. */

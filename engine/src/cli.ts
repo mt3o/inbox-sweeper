@@ -43,7 +43,9 @@ async function main(): Promise<number> {
     if (command === "bundles") {
       const by = values.by as BundleDimension;
       if (!DIMENSIONS.includes(by)) throw new Error(`--by must be one of ${DIMENSIONS.join(", ")}`);
-      const bundles = await new BundleRepository(db).bundles(accountId, by, { limit: Number(values.limit) });
+      const limit = Number(values.limit);
+      if (!Number.isInteger(limit) || limit <= 0) throw new Error("--limit must be a positive whole number");
+      const bundles = await new BundleRepository(db).bundles(accountId, by, { limit });
       for (const b of bundles) {
         console.log(`${String(b.count).padStart(7)}  ${(b.totalSize / 1e6).toFixed(1).padStart(8)} MB  ${(b.unreadShare * 100).toFixed(0).padStart(3)}% unread  ${b.key}`);
       }
@@ -60,12 +62,14 @@ async function main(): Promise<number> {
         folderFilter: only ? (f) => only.has(f.path) : undefined,
       });
       const started = Date.now();
-      for (const r of await indexer.indexAccount(accountId)) {
-        console.log(`${r.folder}: ${r.mode}, +${r.added} -${r.removed}, ${r.flagsUpdated} flag changes`);
+      const results = await indexer.indexAccount(accountId);
+      for (const r of results) {
+        if (r.mode === "failed") console.error(`${r.folder}: failed (${r.error?.kind}): ${r.error?.message}`);
+        else console.log(`${r.folder}: ${r.mode}, +${r.added} -${r.removed}, ${r.flagsUpdated} flag changes`);
       }
       const total = await new BundleRepository(db).messageCount(accountId);
       console.log(`${total} messages in the index, ${((Date.now() - started) / 1000).toFixed(1)}s`);
-      return 0;
+      return results.some((r) => r.mode === "failed") ? 1 : 0;
     } finally {
       await source.close();
     }

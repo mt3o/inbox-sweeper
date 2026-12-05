@@ -60,10 +60,12 @@ export class BundleRepository implements BundleQuery {
 
   bundlesByAge(accountId: AccountId, options: BundleOptions = {}): Promise<Bundle[]> {
     const now = options.now ?? Math.floor(Date.now() / 1000);
-    // The Date header can be missing or absurd; fall back to when the server received it.
-    const age = sql`(${now} - coalesce(date, internal_date))`;
+    // The Date header is written by the sender: it can be missing, in the future or decades
+    // off. Outside 1990..tomorrow, use when the server received the message instead.
+    const when = sql`case when date between 631152000 and ${now + DAY} then date else coalesce(internal_date, date) end`;
+    const age = sql`(${now} - ${when})`;
     const bucket = sql<string>`case
-      when coalesce(date, internal_date) is null then 'no-date'
+      when ${when} is null then 'no-date'
       when ${age} < ${30 * DAY} then 'under-1-month'
       when ${age} < ${182 * DAY} then '1-6-months'
       when ${age} < ${365 * DAY} then '6-12-months'
@@ -88,6 +90,9 @@ export class BundleRepository implements BundleQuery {
    * no key (no List-Id, say) form no bundle.
    */
   private async group(dimension: BundleDimension, accountId: AccountId, key: RawBuilder<unknown>, options: BundleOptions): Promise<Bundle[]> {
+    // No limit unless it is a positive whole number: 0, NaN or a negative never mean "everything" by accident.
+    const limit = options.limit !== undefined && Number.isInteger(options.limit) && options.limit > 0 ? options.limit : null;
+    if (options.limit !== undefined && limit === null) throw new RangeError(`limit must be a positive whole number, got ${options.limit}`);
     const rows = await this.db
       .selectFrom("messages")
       .select([
@@ -102,7 +107,7 @@ export class BundleRepository implements BundleQuery {
       .groupBy(sql`1`)
       .orderBy(sql`2`, "desc")
       .orderBy(sql`1`)
-      .$if(options.limit !== undefined, (q) => q.limit(options.limit ?? 0))
+      .$if(limit !== null, (q) => q.limit(limit ?? 0))
       .execute();
     return rows.map((r) => ({
       dimension,

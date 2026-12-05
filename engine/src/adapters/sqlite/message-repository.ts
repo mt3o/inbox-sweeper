@@ -65,12 +65,16 @@ export class MessageRepository implements MailStore {
             c.columns(["account_id", "folder", "uid_validity", "uid"]).doUpdateSet((eb) => {
               const set: Record<string, unknown> = {};
               for (const column of columns) set[column] = eb.ref(`excluded.${column}` as never);
+              // Right for every row that is its own identity; Gmail's are settled just below.
+              set.is_primary = 1;
               return set;
             }),
           )
           .execute();
       }
-      await choosePrimary(trx, messages[0]?.accountId as AccountId, sharedIdentities(messages.map((m) => m.identity)));
+      const byAccount = new Map<AccountId, string[]>();
+      for (const m of messages) byAccount.set(m.accountId, [...(byAccount.get(m.accountId) ?? []), m.identity]);
+      for (const [accountId, identities] of byAccount) await choosePrimary(trx, accountId, sharedIdentities(identities));
     });
   }
 

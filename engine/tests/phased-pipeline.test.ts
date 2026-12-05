@@ -79,3 +79,45 @@ test("two hooks can't share a name", () => {
   const { pipeline } = recorder();
   expect(() => pipeline.register({ name: "undo-record", phase: "prepare", run: async () => {} })).toThrow("already registered");
 });
+
+test("if saving progress fails before the mailbox is touched, the chunk stops there", async () => {
+  const { log, pipeline } = recorder();
+  const result = await pipeline.run(chunk, (phase) => { if (phase === "prepare") throw new Error("job row not saved"); });
+  expect(log).toEqual(["check", "prepare"]);
+  expect(result).toMatchObject({ ok: false, failedPhase: "prepare", finished: ["check"] });
+});
+
+test("if saving progress fails after Execute, Settle still runs and the failure is returned", async () => {
+  const { log, pipeline } = recorder();
+  const result = await pipeline.run(chunk, (phase) => { if (phase === "execute") throw new Error("job row not saved"); });
+  expect(log).toEqual(["check", "prepare", "execute", "settle"]);
+  expect(result).toMatchObject({ ok: true, finished: ["check", "prepare", "execute", "settle"] });
+  expect(result.reportError?.message).toBe("job row not saved");
+});
+
+test("a timed-out hook is told to stop, and can't change what a retry sees", async () => {
+  let aborted = false;
+  let wroteAfterAbort = false;
+  const pipeline = new PhasedPipeline(async () => {}).register({
+    name: "slow-undo", phase: "prepare", timeoutMs: 20,
+    run: async (c, signal) => {
+      signal.addEventListener("abort", () => { aborted = true; });
+      c.messages.push("uid:INBOX:1:999"); // a hook misbehaving on its own copy
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      if (!signal.aborted) wroteAfterAbort = true;
+    },
+  });
+  const result = await pipeline.run(chunk);
+  expect(result).toMatchObject({ ok: false, failedPhase: "prepare" });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  expect(aborted).toBe(true);
+  expect(wroteAfterAbort).toBe(false);
+  expect(chunk.messages).toEqual(["uid:INBOX:1:1"]);
+});
+
+test("a timeout must be a positive, finite number", () => {
+  const pipeline = new PhasedPipeline(async () => {});
+  for (const timeoutMs of [0, -5, Infinity, Number.NaN]) {
+    expect(() => pipeline.register({ name: `bad-${timeoutMs}`, phase: "check", timeoutMs, run: async () => {} })).toThrow("positive, finite");
+  }
+});

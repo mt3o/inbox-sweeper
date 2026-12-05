@@ -60,20 +60,101 @@ export function parseUnsubscribe(listUnsubscribe: string | null, listUnsubscribe
  * From domain (same domain, or one a subdomain of the other: "relaxed" alignment without a
  * public-suffix list).
  *
+ * This gates whether unsubscribe is offered, and parts of the header are chosen by the
+ * sender (the envelope address, the signing identity), so it is parsed as RFC 8601
+ * structure, not searched as text: comments are dropped, quoted strings are kept whole,
+ * and only a `header.d` / `header.i` property of a `dkim=pass` result counts.
+ *
  * Only the header the caller passes is read. The caller must pass the topmost one: the
  * receiving server adds its own on top, and anything below may have been written by the sender.
  */
 export function dkimAligned(authenticationResults: string | null, fromDomain: string | null): boolean {
   if (!authenticationResults || !fromDomain) return false;
-  const from = fromDomain.toLowerCase();
-  for (const method of authenticationResults.split(";")) {
-    if (!/^\s*dkim\s*=\s*pass\b/i.test(method)) continue;
-    const d = /\bheader\.d\s*=\s*"?([a-z0-9.-]+)"?/i.exec(method)?.[1] ?? /\bheader\.i\s*=\s*"?[^@\s;"]*@([a-z0-9.-]+)"?/i.exec(method)?.[1];
-    if (!d) continue;
-    const signer = d.toLowerCase();
+  const from = cleanDomain(fromDomain);
+  if (!from) return false;
+  for (const tokens of authResultMethods(authenticationResults)) {
+    if (tokens[0]?.toLowerCase() !== "dkim=pass") continue;
+    const property = (name: string) => tokens.slice(1).find((t) => t.toLowerCase().startsWith(`${name}=`))?.slice(name.length + 1);
+    const d = property("header.d");
+    const i = property("header.i");
+    // header.i is "local@domain"; the local part may itself contain "@", so take the last one.
+    const signer = d !== undefined ? cleanDomain(unquote(d)) : i !== undefined ? cleanDomain(i.slice(i.lastIndexOf("@") + 1)) : null;
+    if (!signer) continue;
     if (signer === from || from.endsWith(`.${signer}`) || signer.endsWith(`.${from}`)) return true;
   }
   return false;
+}
+
+const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+/** A lower-cased domain of at least two labels, or null for anything else (never a prefix of it). */
+function cleanDomain(value: string): string | null {
+  const domain = unquote(value).toLowerCase().replace(/\.$/, "");
+  return DOMAIN.test(domain) ? domain : null;
+}
+
+function unquote(value: string): string {
+  return value.length >= 2 && value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
+}
+
+/**
+ * Authentication-Results split into its methods, each as whitespace-separated tokens with
+ * "=" joined ("dkim = pass" becomes "dkim=pass"). Comments (nested parentheses) are removed
+ * and a quoted string stays inside one token, so a ";" or a fake result hidden in either is
+ * never read as structure.
+ */
+function authResultMethods(header: string): string[][] {
+  const methods: string[][] = [];
+  let tokens: string[] = [];
+  let token = "";
+  let depth = 0;
+  let quoted = false;
+  const endToken = () => {
+    if (token !== "") tokens.push(token);
+    token = "";
+  };
+  for (let n = 0; n < header.length; n++) {
+    const ch = header[n] as string;
+    if (quoted) {
+      token += ch;
+      if (ch === "\\" && n + 1 < header.length) token += header[++n];
+      else if (ch === '"') quoted = false;
+    } else if (depth > 0) {
+      if (ch === "\\") n++;
+      else if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+    } else if (ch === "(") {
+      depth = 1;
+      endToken();
+    } else if (ch === '"') {
+      quoted = true;
+      token += ch;
+    } else if (ch === ";") {
+      endToken();
+      methods.push(tokens);
+      tokens = [];
+    } else if (/\s/.test(ch)) {
+      endToken();
+    } else {
+      token += ch;
+    }
+  }
+  endToken();
+  methods.push(tokens);
+  // An unterminated comment or quote means the header is malformed: trust none of it.
+  if (depth > 0 || quoted) return [];
+  return methods.map(joinEquals).filter((m) => m.length > 0);
+}
+
+/** "dkim", "=", "pass"  and  "dkim=", "pass"  both become "dkim=pass". */
+function joinEquals(tokens: string[]): string[] {
+  const out: string[] = [];
+  for (const t of tokens) {
+    const last = out[out.length - 1];
+    if (last !== undefined && (t.startsWith("=") || last.endsWith("="))) out[out.length - 1] = last + t;
+    else out.push(t);
+  }
+  return out;
 }
 
 /**

@@ -26,7 +26,10 @@ export interface MessageSource {
   fetchHeaders(path: FolderPath, fromUid: number): AsyncIterable<FetchedMessage>;
   /** Flags for UIDs below belowUid; only those changed since a mod-sequence when one is given. */
   fetchFlags(path: FolderPath, belowUid: number, changedSince: ModSeq | null): AsyncIterable<FetchedFlags>;
-  /** Every UID now in the folder, to spot messages that are gone. */
+  /**
+   * Every UID now in the folder, to spot messages that are gone. Must throw when the server
+   * doesn't answer: an empty list means the folder is empty, and the index acts on that.
+   */
   listUids(path: FolderPath): Promise<Uid[]>;
   /** The first maxBytes of the body text, without marking the message read. */
   peekBody(path: FolderPath, uid: Uid, maxBytes: number): Promise<string>;
@@ -37,6 +40,10 @@ export interface MessageSource {
 export interface MailStore {
   folderState(accountId: AccountId, path: FolderPath): Promise<FolderSyncState | null>;
   saveFolderState(state: FolderSyncState): Promise<void>;
+  /**
+   * Adds or refreshes messages. A message's identity is fixed for its place
+   * (account, folder, UIDVALIDITY, UID): callers never re-send a place with another identity.
+   */
   upsertMessages(messages: IndexedMessage[]): Promise<void>;
   updateFlags(
     accountId: AccountId,

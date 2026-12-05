@@ -55,13 +55,23 @@ export interface ActionChunk {
   messages: string[];
 }
 
+/**
+ * `reportError` is set when the phase callback itself failed after the mailbox had already
+ * changed (Execute or Settle). The run carries on, because stopping would leave the index
+ * behind the mailbox; the caller must treat its saved progress as out of date.
+ */
 export type ChunkResult =
-  | { ok: true; finished: Phase[] }
-  | { ok: false; failedPhase: Phase; finished: Phase[]; error: Error };
+  | { ok: true; finished: Phase[]; reportError?: Error }
+  | { ok: false; failedPhase: Phase; finished: Phase[]; error: Error; reportError?: Error };
 
 /**
  * Runs one chunk through Check → Prepare → Execute → Settle. Reachable only from the
  * ActionQueue. It reports; the queue decides what a failure means (veto, abort, resume, retry).
+ *
+ * `onPhaseFinished` is where the queue saves progress. If it throws after Check or Prepare,
+ * that phase counts as failed and nothing has touched the mailbox. If it throws after
+ * Execute or Settle, the run continues and the error comes back as `reportError`.
+ * `run` never rejects for a failing hook, executor or callback.
  */
 export interface ActionPipeline {
   run(chunk: ActionChunk, onPhaseFinished?: (phase: Phase) => void | Promise<void>): Promise<ChunkResult>;
@@ -71,9 +81,13 @@ export interface ActionPipeline {
 export interface PhaseHook {
   name: string;
   phase: Exclude<Phase, "execute">;
-  /** A hook that runs longer than this has failed. */
+  /** A hook that runs longer than this has failed. A positive, finite number of milliseconds. */
   timeoutMs?: number;
-  run(chunk: ActionChunk): Promise<void>;
+  /**
+   * The signal aborts when the hook times out. The pipeline has then already reported the
+   * hook as failed, so a hook must stop and write nothing more once it sees the abort.
+   */
+  run(chunk: ActionChunk, signal: AbortSignal): Promise<void>;
 }
 
 /** The one piece of code that changes the mailbox. */

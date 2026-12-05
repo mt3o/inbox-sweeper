@@ -2,6 +2,7 @@
 import { ImapFlow } from "imapflow";
 import type { FetchMessageObject, MessageStructureObject } from "imapflow";
 import { convert } from "html-to-text";
+import iconv from "iconv-lite";
 import { parseHeaderBlock } from "../../core/headers.ts";
 import type { MessageSource } from "../../core/ports.ts";
 import {
@@ -27,7 +28,12 @@ export interface ImapAccount {
 const INDEX_HEADERS = ["list-id", "list-unsubscribe", "list-unsubscribe-post", "authentication-results"];
 
 export class ImapFlowSource implements MessageSource {
-  private constructor(private readonly client: ImapFlow) {}
+  /** Only Gmail's X-GM-MSGID is a cross-folder identity; RFC 8474 EMAILID elsewhere is not treated as one. */
+  private readonly gmail: boolean;
+
+  private constructor(private readonly client: ImapFlow) {
+    this.gmail = client.capabilities.has("X-GM-EXT-1");
+  }
 
   static async connect(account: ImapAccount): Promise<ImapFlowSource> {
     const client = new ImapFlow({
@@ -66,8 +72,9 @@ export class ImapFlowSource implements MessageSource {
     const status = await this.guard(`status of ${path}`, () =>
       this.client.status(path, { messages: true, uidNext: true, uidValidity: true, highestModseq: wantModSeq }),
     );
+    // ImapFlow answers false for any failure here, a dropped connection included.
     if (!status || status.uidValidity === undefined || status.uidNext === undefined || status.messages === undefined) {
-      throw new SourceError("not-found", `no status for folder ${path}`);
+      throw new SourceError(this.client.usable ? "protocol" : "network", `no status for folder ${path}`);
     }
     return {
       path,
@@ -83,7 +90,7 @@ export class ImapFlowSource implements MessageSource {
     try {
       if (this.selectedIsEmpty()) return;
       const query = { uid: true, envelope: true, flags: true, size: true, internalDate: true, headers: INDEX_HEADERS };
-      for await (const m of this.client.fetch(`${fromUid}:*`, query, { uid: true })) yield toFetched(m);
+      for await (const m of this.client.fetch(`${fromUid}:*`, query, { uid: true })) yield toFetched(m, this.gmail);
     } catch (cause) {
       throw toSourceError(cause, `fetching headers from ${path}`);
     } finally {
@@ -111,8 +118,11 @@ export class ImapFlowSource implements MessageSource {
     const lock = await this.lock(path);
     try {
       if (this.selectedIsEmpty()) return [];
+      // ImapFlow answers false when the server refuses the search. That is not "no messages":
+      // the indexer removes whatever is missing from this list.
       const uids = await this.client.search({ all: true }, { uid: true });
-      return (uids || []).map(Uid);
+      if (!Array.isArray(uids)) throw new SourceError(this.client.usable ? "protocol" : "network", `the server did not answer the search in ${path}`);
+      return uids.map(Uid);
     } catch (cause) {
       throw toSourceError(cause, `listing UIDs of ${path}`);
     } finally {
@@ -169,14 +179,14 @@ export class ImapFlowSource implements MessageSource {
   }
 }
 
-function toFetched(m: FetchMessageObject): FetchedMessage {
+function toFetched(m: FetchMessageObject, gmail: boolean): FetchedMessage {
   const from = m.envelope?.from?.[0];
   const headers = parseHeaderBlock(m.headers?.toString("utf8") ?? "");
   const first = (name: string) => headers.get(name)?.[0] ?? null;
   return {
     uid: Uid(m.uid),
     messageId: m.envelope?.messageId ?? null,
-    gmailMessageId: m.emailId ? GmailMessageId(m.emailId) : null,
+    gmailMessageId: gmail && m.emailId ? GmailMessageId(m.emailId) : null,
     fromAddress: from?.address ? from.address.toLowerCase() : null,
     fromName: from?.name ? from.name : null,
     subject: m.envelope?.subject ?? null,
@@ -221,12 +231,12 @@ function decodePart(raw: Buffer, part: MessageStructureObject): string {
     const text = raw.toString("latin1").replace(/=\r?\n/g, "").replace(/=[0-9A-Fa-f]?$/, "");
     bytes = Buffer.from(text.replace(/=([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), "latin1");
   }
+  // iconv-lite, because Bun's TextDecoder lacks the legacy charsets old mail is full of
+  // (iso-8859-2, windows-1250, koi8-r).
   const charset = part.parameters?.charset ?? "utf-8";
-  try {
-    return new TextDecoder(charset as ConstructorParameters<typeof TextDecoder>[0]).decode(bytes);
-  } catch {
-    return new TextDecoder("utf-8").decode(bytes);
-  }
+  const text = iconv.decode(Buffer.from(bytes), iconv.encodingExists(charset) ? charset : "utf-8");
+  // The byte limit can cut the last character in half.
+  return text.replace(/\uFFFD+$/, "");
 }
 
 function toSourceError(cause: unknown, what: string): SourceError {
@@ -234,8 +244,9 @@ function toSourceError(cause: unknown, what: string): SourceError {
   const e = cause as { authenticationFailed?: boolean; code?: string; responseStatus?: string; message?: string };
   const detail = e?.message ?? String(cause);
   if (e?.authenticationFailed) return new SourceError("auth", `${what}: sign-in was refused`, { cause });
+  if (e?.code === "NotFound") return new SourceError("not-found", `${what}: ${detail}`, { cause });
   if (e?.responseStatus === "NO" || e?.responseStatus === "BAD") return new SourceError("protocol", `${what}: ${detail}`, { cause });
-  if (typeof e?.code === "string" && /^(E[A-Z]+|NoConnection|ClosedAfterConnect.*|.*Timeout.*)$/.test(e.code)) {
+  if (typeof e?.code === "string" && /^(E[A-Za-z_]+|ERR_.*|NoConnection|ClosedAfterConnect.*|.*Timeout.*)$/.test(e.code)) {
     return new SourceError("network", `${what}: ${detail}`, { cause });
   }
   return new SourceError("protocol", `${what}: ${detail}`, { cause });

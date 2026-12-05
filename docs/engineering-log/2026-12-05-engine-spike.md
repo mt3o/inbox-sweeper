@@ -34,12 +34,27 @@
 - **Testing `BODY.PEEK` honestly needs a read-write folder.** Opened read-only, the server
   can't set `\Seen` whatever the client does, so the test would pass for the wrong reason.
 
+- **The first version had a data-loss bug that every test passed.** ImapFlow's `search()`
+  resolves `false` when the server refuses, and `(uids || [])` turned that into "no
+  messages", which the indexer acted on by deleting the folder's rows. The in-memory
+  mailbox could not fail, so no test could see it. An independent review found it. Two
+  lessons: a fake that can't fail hides exactly the bugs that matter, and an "empty"
+  answer that triggers a delete must be told apart from "no answer".
+- **Searching a header as text is not parsing it.** The first DKIM check used `split(";")`
+  and regexes. It both missed the common OpenDKIM format and accepted forged results
+  hidden in quoted strings and comments. Anything that gates an action on a
+  sender-influenced header needs a real tokenizer and adversarial tests.
+
 ## Observations
 
 - A Gmail app password as Google shows it has spaces. `source .env` in a shell then runs
   part of the password as a command. Read `.env` with `bun --env-file` or a parser, never
   by sourcing it. (This happened once in this session: one four-character group of the
   app password was echoed in a "command not found" message.)
+- A million-message synthetic fill takes 23 minutes and makes a 940 MB index; the bundle
+  queries on it take 66 to 627 ms. Fill speed, not query speed, is the thing to work on.
+- Bun 1.3.14's `TextDecoder` throws on iso-8859-2, windows-1250 and koi8-r. Use `iconv-lite`
+  for mail.
 - `bun build --compile` bundles ImapFlow, Kysely and the migrations without any
   configuration, as long as migrations are imported statically rather than read from a folder.
 - `config-layers` merges nested objects key by key, so an environment layer can override

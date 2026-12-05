@@ -31,6 +31,7 @@ export class MemorySource implements MessageSource {
   private readonly folders = new Map<string, MemoryFolder>();
   /** Counts fetchHeaders/fetchFlags results handed out, so tests can prove a pass was incremental. */
   readonly served = { headers: 0, flags: 0 };
+  private failing: { operation: "listUids" | "folderStatus" | "fetchHeaders"; path: string; after: number } | null = null;
 
   constructor(private readonly options: { condstore?: boolean } = {}) {}
 
@@ -54,17 +55,31 @@ export class MemorySource implements MessageSource {
       date: 1_700_000_000 + uid,
       internalDate: 1_700_000_000 + uid,
       size: 1000,
-      flags: [],
       listId: null,
       listUnsubscribe: null,
       listUnsubscribePost: null,
       authenticationResults: null,
       body: "",
       ...message,
+      flags: [...(message.flags ?? [])].sort(),
       uid: Uid(uid),
       modSeq: ++f.highestModSeq,
     });
     return Uid(uid);
+  }
+
+  /**
+   * Makes the next call of an operation on a folder fail the way a real server can.
+   * For fetchHeaders, `after` messages are served first: a connection lost mid-fetch.
+   */
+  failNext(operation: "listUids" | "folderStatus" | "fetchHeaders", path: string, after = 0): void {
+    this.failing = { operation, path, after };
+  }
+
+  private failIfAsked(operation: "listUids" | "folderStatus" | "fetchHeaders", path: string): void {
+    if (this.failing?.operation !== operation || this.failing.path !== path) return;
+    this.failing = null;
+    throw new SourceError("network", `${operation} on ${path} failed`);
   }
 
   setFlags(path: string, uid: number, flags: string[]): void {
@@ -77,8 +92,9 @@ export class MemorySource implements MessageSource {
 
   expunge(path: string, uid: number): void {
     const f = this.folder(path);
+    // No mod-sequence bump: without QRESYNC a server need not record an expunge in
+    // HIGHESTMODSEQ, so the indexer has to notice from the message count.
     f.messages.delete(uid);
-    f.highestModSeq++;
   }
 
   /** What a server does when it loses its UID numbering: new UIDVALIDITY, UIDs start again. */
@@ -107,6 +123,7 @@ export class MemorySource implements MessageSource {
   }
 
   async folderStatus(path: FolderPath): Promise<FolderStatus> {
+    this.failIfAsked("folderStatus", path);
     const f = this.folder(path);
     return {
       path,
@@ -123,7 +140,9 @@ export class MemorySource implements MessageSource {
     // Like IMAP "n:*": the newest message comes back even when its UID is below n.
     const last = all[all.length - 1];
     if (wanted.length === 0 && last) wanted.push(last);
+    let servedNow = 0;
     for (const m of wanted) {
+      if (this.failing?.operation === "fetchHeaders" && servedNow++ >= this.failing.after) this.failIfAsked("fetchHeaders", path);
       this.served.headers++;
       const { modSeq: _modSeq, body: _body, ...fetched } = m;
       yield { ...fetched, flags: [...fetched.flags] };
@@ -141,6 +160,7 @@ export class MemorySource implements MessageSource {
   }
 
   async listUids(path: FolderPath): Promise<Uid[]> {
+    this.failIfAsked("listUids", path);
     return [...this.folder(path).messages.keys()].sort((a, b) => a - b).map(Uid);
   }
 

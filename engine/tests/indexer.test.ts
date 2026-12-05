@@ -152,3 +152,142 @@ test("when a message's primary copy goes, another copy takes over", async () => 
   await indexer.indexAccount(account);
   expect(await primaries()).toEqual([{ folder: "Label", is_primary: 1 }]);
 });
+
+describe("failures and repair", () => {
+  test("a server that fails to list UIDs removes nothing; the folder is reported and retried", async () => {
+    const source = mailbox(false);
+    const indexer = new Indexer(source, store);
+    await indexer.indexAccount(account);
+    source.failNext("listUids", "INBOX");
+    const [failed] = await indexer.indexAccount(account);
+    expect(failed?.mode).toBe("failed");
+    expect(failed?.error?.kind).toBe("network");
+    expect(await bundles.messageCount(account)).toBe(10);
+    const [next] = await indexer.indexAccount(account);
+    expect(next).toMatchObject({ mode: "incremental", removed: 0 });
+    expect(await bundles.messageCount(account)).toBe(10);
+  });
+
+  for (const condstore of [true, false]) {
+    test(`a row missing below the saved UIDNEXT is fetched again (${condstore ? "with" : "without"} CONDSTORE)`, async () => {
+      const source = mailbox(condstore);
+      const indexer = new Indexer(source, store);
+      await indexer.indexAccount(account);
+      await db.deleteFrom("messages").where("uid", "in", [3, 4]).execute();
+      const [r] = await indexer.indexAccount(account);
+      expect(r?.mode).toBe("incremental");
+      expect(await store.storedUids(account, FolderPath("INBOX"), "1" as never)).toHaveLength(10);
+    });
+
+    test(`an expunge alone is noticed (${condstore ? "with" : "without"} CONDSTORE)`, async () => {
+      const source = mailbox(condstore);
+      const indexer = new Indexer(source, store);
+      await indexer.indexAccount(account);
+      source.expunge("INBOX", 4);
+      expect((await indexer.indexAccount(account))[0]).toMatchObject({ mode: "incremental", removed: 1 });
+      expect(await bundles.messageCount(account)).toBe(9);
+    });
+  }
+
+  test("a first pass that died, then a UIDVALIDITY change: no rows are left behind", async () => {
+    const source = mailbox(false);
+    const indexer = new Indexer(source, store, { batchSize: 4 });
+    source.failNext("fetchHeaders", "INBOX", 6);
+    expect((await indexer.indexAccount(account))[0]?.mode).toBe("failed");
+    expect(await db.selectFrom("messages").select("uid").execute()).toHaveLength(4); // one batch got in
+
+    source.resetUidValidity("INBOX");
+    source.expunge("INBOX", 1);
+    await indexer.indexAccount(account);
+    const rows = await db.selectFrom("messages").select(["uid", "uid_validity"]).execute();
+    expect(rows).toHaveLength(9);
+    expect(new Set(rows.map((r) => r.uid_validity))).toEqual(new Set(["2"]));
+  });
+
+  test("a first pass that died, then the folder is deleted: its rows go", async () => {
+    const source = mailbox(false);
+    source.addFolder("Doomed");
+    for (let i = 0; i < 6; i++) source.append("Doomed");
+    const indexer = new Indexer(source, store, { batchSize: 4 });
+    source.failNext("fetchHeaders", "Doomed", 5);
+    await indexer.indexAccount(account);
+    source.deleteFolder("Doomed");
+    await indexer.indexAccount(account);
+    expect(await db.selectFrom("messages").select("uid").where("folder", "=", "Doomed").execute()).toHaveLength(0);
+    expect(await bundles.messageCount(account)).toBe(10);
+  });
+
+  test("a pass that died half-way is completed by the next one", async () => {
+    const source = mailbox(false);
+    const indexer = new Indexer(source, store, { batchSize: 4 });
+    source.failNext("fetchHeaders", "INBOX", 6);
+    await indexer.indexAccount(account);
+    expect((await indexer.indexAccount(account))[0]).toMatchObject({ mode: "full", removed: 0 });
+    expect(await bundles.messageCount(account)).toBe(10);
+  });
+
+  test("one failing folder does not stop the others", async () => {
+    const source = mailbox(false);
+    source.addFolder("Other");
+    source.append("Other");
+    source.failNext("folderStatus", "INBOX");
+    const results = await new Indexer(source, store).indexAccount(account);
+    expect(results.map((r) => [r.folder, r.mode] as [string, string])).toEqual([["INBOX", "failed"], ["Other", "full"]]);
+  });
+
+  test("indexing only some folders leaves the others in the index", async () => {
+    const source = mailbox(false);
+    source.addFolder("Other");
+    source.append("Other");
+    await new Indexer(source, store).indexAccount(account);
+    await new Indexer(source, store, { folderFilter: (f) => f.path === "INBOX" }).indexAccount(account);
+    expect(await bundles.messageCount(account)).toBe(11);
+  });
+});
+
+test("large batches and two accounts keep exactly one primary copy per message", async () => {
+  const other = AccountId("other@memory.example");
+  const source = new MemorySource();
+  source.addFolder("INBOX");
+  source.addFolder("[Gmail]/All Mail");
+  for (let i = 0; i < 1300; i++) {
+    const id = GmailMessageId(String(1_700_000_000_000_000_000n + BigInt(i)));
+    source.append("[Gmail]/All Mail", { gmailMessageId: id });
+    if (i % 2 === 0) source.append("INBOX", { gmailMessageId: id });
+  }
+  await new Indexer(source, store).indexAccount(account);
+  await new Indexer(source, store).indexAccount(other);
+  for (let uid = 1; uid <= 300; uid++) source.expunge("INBOX", uid);
+  await new Indexer(source, store).indexAccount(account);
+
+  const perIdentity = await db
+    .selectFrom("messages")
+    .select(["account_id", "identity", (eb) => eb.fn.sum<number>("is_primary").as("primaries")])
+    .groupBy(["account_id", "identity"])
+    .execute();
+  expect(perIdentity).toHaveLength(2600);
+  expect(perIdentity.every((r) => Number(r.primaries) === 1)).toBe(true);
+  expect(await bundles.messageCount(account)).toBe(1300);
+  expect(await bundles.messageCount(other)).toBe(1300);
+});
+
+test("age uses the arrival time when the Date header is absurd", async () => {
+  const source = new MemorySource();
+  source.addFolder("INBOX");
+  const now = 1_800_000_000;
+  source.append("INBOX", { date: now + 70 * 365 * 86_400, internalDate: now - 200 * 86_400 }); // dated 2096
+  source.append("INBOX", { date: 5, internalDate: now - 3 * 86_400 }); // dated 1970
+  source.append("INBOX", { date: 5, internalDate: null }); // nothing better to go on
+  await new Indexer(source, store).indexAccount(account);
+  expect(Object.fromEntries((await bundles.bundlesByAge(account, { now })).map((b) => [b.key, b.count]))).toEqual({
+    "6-12-months": 1, "under-1-month": 1, "over-2-years": 1,
+  });
+});
+
+test("limit must be a positive whole number", async () => {
+  const source = mailbox(false);
+  await new Indexer(source, store).indexAccount(account);
+  expect(await bundles.bundlesBySender(account, { limit: 1 })).toHaveLength(1);
+  expect((await bundles.bundlesByDomain(account)).map((b) => [b.key, b.count] as [string, number])).toEqual([["shop.example", 6], ["friends.example", 4]]);
+  for (const limit of [0, -1, Number.NaN, 1.5]) expect(bundles.bundlesBySender(account, { limit })).rejects.toThrow("positive whole number");
+});
