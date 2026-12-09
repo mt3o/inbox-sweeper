@@ -113,7 +113,7 @@ A small pixel-art kitten plays the part Vault Boy plays in Fallout: it shows up 
 
 | Pose | Where it appears |
 | --- | --- |
-| Carrying a box of letters | Account scan, sync, large background jobs, next to the progress bar |
+| Sitting in a box of letters, envelopes popping out as it sorts them | Account scan, sync, large background jobs, next to the progress bar |
 | Sweeping the floor | While a bulk cleanup runs; the "done" readout afterwards |
 | Sleeping | Empty states: inbox clean, no suggestions, nothing to train |
 | Watching the mouse | Idle on the dashboard; eyes follow the cursor |
@@ -146,7 +146,7 @@ A small pixel-art kitten plays the part Vault Boy plays in Fallout: it shows up 
 **Asset contract.** What the app expects from the mascot project:
 
 - **Format:** one PNG sprite sheet per pose and size, frames in a single horizontal strip, transparent background. Animated with CSS `steps()`. No video.
-- **Colour by role, themed at runtime.** Frames are greyscale, and each grey level stands for one shade role. The app maps the roles to the active theme's tokens at runtime (e.g. an SVG `feComponentTransfer` table), so one set of frames serves Green, Amber and Paper, and a new theme needs no re-render. Proposed levels, to confirm on a test render:
+- **Colour by role, themed at runtime.** Frames are greyscale, and five grey levels stand for the shade roles. The app maps them to the active theme's tokens at runtime (e.g. an SVG `feComponentTransfer` table), so one set of frames serves Green, Amber and Paper, and a new theme needs no re-render. Levels confirmed on a test render (2026-12-09):
 
     | Role | Grey (0–255) |
     | --- | --- |
@@ -156,10 +156,12 @@ A small pixel-art kitten plays the part Vault Boy plays in Fallout: it shows up 
     | Fur | 170 |
     | Highlight | 235 |
 
+    Frames are smooth, not snapped: pixels between two roles use in-between greys, and edges have soft alpha. The app maps greys to theme colours by **linear interpolation between the five role anchors** (e.g. a 256-entry `feComponentTransfer` table built from them), never by snapping each pixel to the nearest role.
+
 - **Sizes:** 96px (empty-state hero), 64px (inline), 48px (tablet/phone), each at 1x and 2x.
 - **Manifest:** a `<pose>.json` next to each sheet with frame count, frame duration (ms), loop, and for peeks the anchor edge (`top` or `side`).
 - **Layout:** `assets/mascot/<pose>@<size>.png`, `<pose>@<size>@2x.png`, `<pose>.json`, plus `assets/mascot/LICENSE`.
-- **Poses** (slugs): `carry-box`, `sweep`, `sleep`, `watch`, `play`, `peek-top`, `peek-side`, `coffee`, `window`, `dinner`, `mess`. `watch` needs its eyes as a separate overlay with directional frames so they can follow the cursor. `play` needs the ball as a separate sprite so it can be thrown. Favicon and app icon (kitten with an envelope) ship as standard icon files.
+- **Poses** (slugs): `carry-box` (the kitten sitting in a box of letters), `sweep`, `sleep`, `watch`, `play`, `peek-top`, `peek-side`, `coffee`, `window`, `dinner`, `mess`. `watch` needs its eyes as a separate overlay with directional frames so they can follow the cursor. `play` needs the ball as a separate sprite so it can be thrown. Favicon and app icon (kitten with an envelope) ship as standard icon files.
 
 **To explore further:**
 
