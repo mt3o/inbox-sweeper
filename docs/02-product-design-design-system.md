@@ -113,7 +113,7 @@ A small pixel-art kitten plays the part Vault Boy plays in Fallout: it shows up 
 
 | Pose | Where it appears |
 | --- | --- |
-| Carrying a box of letters | Account scan, sync, large background jobs, next to the progress bar |
+| Sitting in a box of letters, envelopes popping out as it sorts them | Account scan, sync, large background jobs, next to the progress bar |
 | Sweeping the floor | While a bulk cleanup runs; the "done" readout afterwards |
 | Sleeping | Empty states: inbox clean, no suggestions, nothing to train |
 | Watching the mouse | Idle on the dashboard; eyes follow the cursor |
@@ -161,7 +161,7 @@ A small pixel-art kitten plays the part Vault Boy plays in Fallout: it shows up 
 - **Sizes:** 96px (empty-state hero), 64px (inline), 48px (tablet/phone), each at 1x and 2x.
 - **Manifest:** a `<pose>.json` next to each sheet with frame count, frame duration (ms), loop, and for peeks the anchor edge (`top` or `side`).
 - **Layout:** `assets/mascot/<pose>@<size>.png`, `<pose>@<size>@2x.png`, `<pose>.json`, plus `assets/mascot/LICENSE`.
-- **Poses** (slugs): `carry-box`, `sweep`, `sleep`, `watch`, `play`, `peek-top`, `peek-side`, `coffee`, `window`, `dinner`, `mess`. `watch` needs its eyes as a separate overlay with directional frames so they can follow the cursor. `play` needs the ball as a separate sprite so it can be thrown. Favicon and app icon (kitten with an envelope) ship as standard icon files.
+- **Poses** (slugs): `carry-box` (the kitten sitting in a box of letters), `sweep`, `sleep`, `watch`, `play`, `peek-top`, `peek-side`, `coffee`, `window`, `dinner`, `mess`. `watch` needs its eyes as a separate overlay with directional frames so they can follow the cursor. `play` needs the ball as a separate sprite so it can be thrown. Favicon and app icon (kitten with an envelope) ship as standard icon files.
 
 **To explore further:**
 
